@@ -170,18 +170,18 @@ mod not_sync {
         pub async fn open_from_async_range_reader<R: AsyncReadRange>(
             source: &R,
         ) -> CloudTiffResult<Self> {
-            Self::open_ranges_with(source, Self::open).await
+            Self::open_ranges_with(source, |bytes| Self::open(bytes)).await
         }
 
         pub async fn open_from_async_range_reader_no_geo<R: AsyncReadRange>(
             source: &R,
         ) -> CloudTiffResult<Self> {
-            Self::open_ranges_with(source, Self::open_no_geo).await
+            Self::open_ranges_with(source, |bytes| Self::open_no_geo(bytes)).await
         }
 
         async fn open_ranges_with<R: AsyncReadRange>(
             source: &R,
-            open: fn(&mut Cursor<&Vec<u8>>) -> CloudTiffResult<Self>,
+            open: impl Fn(&mut Cursor<&Vec<u8>>) -> CloudTiffResult<Self> + Send + Sync,
         ) -> CloudTiffResult<Self> {
             let fetch_size = 4096;
             let mut result = Err(CloudTiffError::TODO);
