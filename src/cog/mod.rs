@@ -34,7 +34,24 @@ impl CloudTiff {
         Self::from_tiff_and_geo(tiff, geo_tags)
     }
 
+    /// Open an image that has no map projection.
+    pub fn open_no_geo<R: Read + Seek>(source: &mut R) -> CloudTiffResult<Self> {
+        let tiff = Tiff::open(&mut BufReader::new(source))?;
+        let levels = Self::levels_from_tiff(&tiff)?;
+        let projection = Projection::image_space(levels[0].dimensions)?;
+        Ok(Self { levels, projection })
+    }
+
     pub fn from_tiff_and_geo(tiff: Tiff, geo: GeoTags) -> CloudTiffResult<Self> {
+        let levels = Self::levels_from_tiff(&tiff)?;
+
+        // Projection georeferences any level
+        let projection = Projection::from_geo_tags(&geo, levels[0].dimensions)?;
+
+        Ok(Self { levels, projection })
+    }
+
+    fn levels_from_tiff(tiff: &Tiff) -> CloudTiffResult<Vec<Level>> {
         // Map IFDs into COG Levels
         //   Note this skips over any ifds which aren't valid COG levels
         //   TODO check that all levels have the same shape
@@ -54,10 +71,7 @@ impl CloudTiff {
             return Err(CloudTiffError::NoLevels);
         }
 
-        // Projection georeferences any level
-        let projection = Projection::from_geo_tags(&geo, levels[0].dimensions)?;
-
-        Ok(Self { levels, projection })
+        Ok(levels)
     }
 
     pub fn bounds_lat_lon_deg(&self) -> CloudTiffResult<Region<f64>> {
@@ -156,6 +170,19 @@ mod not_sync {
         pub async fn open_from_async_range_reader<R: AsyncReadRange>(
             source: &R,
         ) -> CloudTiffResult<Self> {
+            Self::open_ranges_with(source, Self::open).await
+        }
+
+        pub async fn open_from_async_range_reader_no_geo<R: AsyncReadRange>(
+            source: &R,
+        ) -> CloudTiffResult<Self> {
+            Self::open_ranges_with(source, Self::open_no_geo).await
+        }
+
+        async fn open_ranges_with<R: AsyncReadRange>(
+            source: &R,
+            open: fn(&mut Cursor<&Vec<u8>>) -> CloudTiffResult<Self>,
+        ) -> CloudTiffResult<Self> {
             let fetch_size = 4096;
             let mut result = Err(CloudTiffError::TODO);
             let mut buffer = Vec::with_capacity(fetch_size);
@@ -167,7 +194,7 @@ mod not_sync {
                 buffer.extend_from_slice(&bytes[..n]);
 
                 let mut cursor = Cursor::new(&buffer);
-                result = Self::open(&mut cursor);
+                result = open(&mut cursor);
                 if let Err(CloudTiffError::ReadError(e)) = &result {
                     if matches!(e.kind(), ErrorKind::UnexpectedEof) {
                         continue;

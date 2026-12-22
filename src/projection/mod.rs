@@ -35,6 +35,17 @@ pub struct Projection {
 }
 
 impl Projection {
+    /// Placeholder for images without a map projection, such as raw radar scenes.
+    /// Crops by image fraction work. Anything that asks for map coordinates is meaningless.
+    pub fn image_space(dimensions: (u32, u32)) -> Result<Self, ProjectionError> {
+        Ok(Self {
+            epsg: 4326,
+            proj: Proj::from_epsg_code(4326)?,
+            origin: (0.0, 0.0, 0.0),
+            scale: (dimensions.0 as f64, dimensions.1 as f64, 0.0),
+        })
+    }
+
     pub fn from_geo_tags(geo: &GeoTags, dimensions: (u32, u32)) -> Result<Self, ProjectionError> {
         let Some(epsg) = geo
             .directory
